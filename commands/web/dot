@@ -34,7 +34,10 @@ readonly NC='\033[0m' # No Color
 
 # Logging functions
 log_debug() {
-    [[ "$DEBUG_MODE" == "true" ]] && echo -e "${BLUE}🔍 DEBUG: $1${NC}" >&2
+    # Must return 0 when debug is off, or "set -e" aborts the caller
+    if [[ "$DEBUG_MODE" == "true" ]]; then
+        echo -e "${BLUE}🔍 DEBUG: $1${NC}" >&2
+    fi
 }
 
 log_info() {
@@ -300,6 +303,18 @@ main() {
     # Validate environment before proceeding (fzf + script dir)
     validate_environment || exit $?
 
+    # Slash notation: context/script [args…]
+    if [[ "${1:-}" == */* ]]; then
+        local ctx="${1%%/*}"
+        local script="${1##*/}"
+        shift
+        local target="$SCRIPT_DIR/$ctx/$script"
+        validate_context "$ctx" || exit $?
+        validate_script "$ctx" "$script" || exit $?
+        log_debug "Executing (slash): $target $*"
+        exec "$target" "$@"
+    fi
+
     # 2+ args: artisan passthrough, or context + script, or default-context script + args
     if [[ $# -ge 2 ]]; then
         if [[ -n "$ARTISAN_PATH" && "$1" == "artisan" ]]; then
@@ -336,15 +351,6 @@ main() {
     # 1 arg
     if [[ $# -eq 1 ]]; then
         local arg="$1"
-        if [[ "$arg" == */* ]]; then
-            local ctx="${arg%%/*}"
-            local script="${arg##*/}"
-            local target="$SCRIPT_DIR/$ctx/$script"
-            validate_context "$ctx" || exit $?
-            validate_script "$ctx" "$script" || exit $?
-            log_debug "Executing (slash): $target"
-            exec "$target"
-        fi
         if [[ -d "$SCRIPT_DIR/$arg" ]]; then
             # Context name: fzf pick script (allow _ contexts when given explicitly)
             validate_context "$arg" || exit $?
